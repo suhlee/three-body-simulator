@@ -244,7 +244,7 @@ three-body-simulator/
 node tests/run.js      # 또는: npm test
 ```
 
-브라우저 없이 검증합니다(최소 DOM 스텁으로 `app.js`·`renderer.js`·`audio.js` 까지 실행). 현재 **71개** 통과.
+브라우저 없이 검증합니다(최소 DOM 스텁으로 `app.js`·`renderer.js`·`audio.js` 까지 실행). 현재 **72개** 통과.
 
 검증 항목:
 
@@ -296,7 +296,7 @@ MIT License. `LICENSE` 참고.
   merge count, max |z|, view mode, FPS.
 - **Merging** (optional): momentum-conserving inelastic collisions with mass-proportional
   radii, energy baseline re-anchored after each merge so the HUD reports integration error only.
-- **Tests**: `node tests/run.js` runs 71 headless checks (physics + app + audio + page) with a
+- **Tests**: `node tests/run.js` runs 72 headless checks (physics + app + audio + page) with a
   minimal DOM stub.
 
 Open `index.html`, or serve the folder with any static server.

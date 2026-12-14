@@ -61,6 +61,7 @@
   var lastDt = 1 / 60;
   var fps = 60;
   var hudClock = 0;
+  var sizeClock = 0;
   var eraWatch = { win: [], lastSample: -1, state: '', shown: '', label: '', desc: '', lastFlip: -1e9, mean: 0 };
   var mergeSeen = 0;
   var booted = false;
@@ -296,6 +297,15 @@
     if (hudClock > 0.12) {
       hudClock = 0;
       updateHud();
+    }
+
+    /* 레이아웃이 늦게 잡혔으면 캔버스를 따라잡는다 */
+    sizeClock += dtReal;
+    if (sizeClock > 0.5) {
+      sizeClock = 0;
+      if (renderer.checkSize && renderer.checkSize()) {
+        if (preset) renderer.setView(preset.view);
+      }
     }
   }
 

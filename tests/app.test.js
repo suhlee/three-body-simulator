@@ -568,4 +568,27 @@ test('3D 화면 맞춤은 기본 시점으로 돌아간다', function () {
   App.setView3D(false);
 });
 
+test('레이아웃이 늦게 잡혀도 캔버스가 제 크기를 따라잡는다', function () {
+  App.loadPreset('figure8');
+  const r = renderer();
+  const cv = dom.get('space');
+  /* 스타일이 늦게 적용되어 작게 부팅한 상황 */
+  cv.getBoundingClientRect = function () {
+    return { left: 0, top: 0, width: cv.clientWidth, height: cv.clientHeight };
+  };
+  cv.clientWidth = 320;
+  cv.clientHeight = 200;
+  assert.ok(r.checkSize(), '작아진 레이아웃을 따라잡는다');
+  assert.ok(Math.abs(r.w - 320) <= 1, 'width ' + r.w);
+  assert.ok(Math.abs(r.h - 200) <= 1, 'height ' + r.h);
+  assert.strictEqual(r.checkSize(), false, '같으면 다시 잡지 않는다');
+  dom.runFrames(40);
+  assert.ok(sys().isFinite());
+  cv.clientWidth = 1280;
+  cv.clientHeight = 800;
+  dom.runFrames(40);
+  assert.ok(Math.abs(r.w - 1280) <= 1, '원래 크기로 복귀 ' + r.w);
+  delete cv.getBoundingClientRect;
+});
+
 module.exports = tests;

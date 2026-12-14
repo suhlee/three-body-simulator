@@ -71,6 +71,24 @@
     this._pc = null;
   };
 
+  /**
+   * 레이아웃이 나중에 잡힌 경우(스타일 지연 로딩·화면 회전)를 따라잡는다.
+   * 스타일이 적용되기 전에 부팅하면 캔버스가 작은 채로 남기 때문이다.
+   */
+  Renderer.prototype.checkSize = function () {
+    var c = this.canvas;
+    if (!c) return false;
+    var rect = c.getBoundingClientRect ? c.getBoundingClientRect() : null;
+    var w = Math.max(1, Math.round((rect && rect.width) || c.clientWidth || 0));
+    var h = Math.max(1, Math.round((rect && rect.height) || c.clientHeight || 0));
+    if ((rect && !rect.width && !c.clientWidth) || (rect && !rect.height && !c.clientHeight)) return false;
+    if (Math.abs(w - this.w) > 2 || Math.abs(h - this.h) > 2) {
+      this.resize();
+      return true;
+    }
+    return false;
+  };
+
   Renderer.prototype.scale = function (zoom) {
     return this.baseScale * (zoom || 1);
   };
