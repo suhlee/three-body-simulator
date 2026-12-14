@@ -137,7 +137,7 @@
   }
 
   /** 천체의 화면 위치 */
-  function bodyScreen(b, sx, sy) {
+  function bodyScreen(b) {
     if (state.view3d) return renderer.project(b.x, b.y, b.z, cam, cam.zoom);
     return { x: renderer.w2sX(b.x, cam, cam.zoom), y: renderer.w2sY(b.y, cam, cam.zoom), persp: 1 };
   }
@@ -148,7 +148,7 @@
     var best = null, bestD = Infinity;
     for (var i = 0; i < system.bodies.length; i++) {
       var b = system.bodies[i];
-      var p = bodyScreen(b, sx, sy);
+      var p = bodyScreen(b);
       var d = Math.hypot(p.x - sx, p.y - sy);
       if (d < Math.max(tol, b.radius * (p.persp || 1) * s * 1.6) && d < bestD) { best = b; bestD = d; }
     }
