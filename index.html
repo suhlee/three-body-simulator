@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05060f">
+<title>삼체 궤도 시뮬레이터 — Three-Body Orbit Simulator</title>
+<meta name="description" content="RK4 적분으로 삼체 문제를 실시간 체험하는 중력 궤도 시뮬레이터. 8자 궤도·삼체 혼돈·라그랑주 삼각형·피타고라스 3-4-5 프리셋, 충돌·합체, 에너지 보존 계측.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070a16'/%3E%3Ccircle cx='24' cy='24' r='10' fill='%23ffd166'/%3E%3Ccircle cx='45' cy='35' r='7' fill='%236ee7ff'/%3E%3Ccircle cx='30' cy='46' r='5' fill='%23ff9ad5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="space" aria-label="삼체 중력 시뮬레이션 캔버스"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="brand">
+    <span class="brand-orb" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="brand-text">
+      <h1>삼체 궤도 시뮬레이터</h1>
+      <p>Three-Body Orbit &amp; Gravity Simulator</p>
+    </div>
+  </header>
+
+  <div id="eraBadge" class="era" hidden>
+    <span class="era-dot" aria-hidden="true"></span>
+    <strong id="eraLabel">안정 시대</strong>
+    <span id="eraText">한 태양이 행성을 붙잡고 있습니다.</span>
+  </div>
+
+  <aside id="presets" class="panel presets" aria-label="프리셋">
+    <div class="panel-head">
+      <h2>프리셋</h2>
+      <button id="presetsClose" class="icon-btn only-mobile" aria-label="프리셋 닫기">✕</button>
+    </div>
+    <div id="presetList" class="preset-list"></div>
+    <div class="preset-detail">
+      <p id="presetDetail"></p>
+      <p id="presetNote" class="note"></p>
+    </div>
+  </aside>
+
+  <section id="hud" class="panel hud" aria-label="실시간 계측">
+    <div class="panel-head">
+      <h2>계측</h2>
+      <button id="hudClose" class="icon-btn only-mobile" aria-label="계측 닫기">✕</button>
+    </div>
+    <dl>
+      <div><dt>경과 시간</dt><dd id="hudTime">0.00</dd></div>
+      <div><dt>천체 수</dt><dd id="hudBodies">3</dd></div>
+      <div><dt>운동 에너지</dt><dd id="hudKe">0.00</dd></div>
+      <div><dt>위치 에너지</dt><dd id="hudPe">0.00</dd></div>
+      <div><dt>총 에너지</dt><dd id="hudE">0.00</dd></div>
+      <div><dt>에너지 오차</dt><dd id="hudDrift">0.000%</dd></div>
+      <div><dt>최소 표면 간격</dt><dd id="hudMin">0.00</dd></div>
+      <div><dt>합체</dt><dd id="hudMerges">0</dd></div>
+      <div><dt>프레임</dt><dd id="hudFps">60</dd></div>
+    </dl>
+  </section>
+
+  <footer id="controls" class="panel controls">
+    <div class="row actions">
+      <button id="playBtn" class="btn primary" title="재생 / 일시정지 (Space)">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path id="playIcon" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        <span id="playLabel">일시정지</span>
+      </button>
+      <button id="stepBtn" class="btn" title="한 스텝 진행 (S)">한 스텝</button>
+      <button id="resetBtn" class="btn" title="처음 상태로 (R)">리셋</button>
+      <button id="fitBtn" class="btn" title="화면 맞춤 (F)">화면 맞춤</button>
+      <span class="spacer"></span>
+      <button id="modeBtn" class="btn toggle" aria-pressed="true" title="발사 / 이동 모드 (L)">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20l7-2.6L20 4 10.6 13z"/></svg>
+        <span id="modeLabel">발사 모드</span>
+      </button>
+      <button id="followBtn" class="btn toggle" aria-pressed="true" title="카메라 추적 방식 (C)">무게중심 추적</button>
+      <button id="ctrlToggle" class="btn icon-only only-mobile" aria-label="세부 설정 펼치기">⚙</button>
+    </div>
+    <div class="sliders">
+      <label>시간 배율 <output id="timeScaleOut">1.0×</output>
+        <input id="timeScale" type="range" min="0.1" max="4" step="0.1" value="1">
+      </label>
+      <label>중력 상수 G <output id="gravityOut">1.00</output>
+        <input id="gravity" type="range" min="0.2" max="2" step="0.05" value="1">
+      </label>
+      <label>궤적 길이 <output id="trailOut">700</output>
+        <input id="trailLen" type="range" min="0" max="2000" step="50" value="700">
+      </label>
+      <label>궤적 잔상 <output id="fadeOut">0.85</output>
+        <input id="fade" type="range" min="0.1" max="1" step="0.05" value="0.85">
+      </label>
+      <label>발사 질량 <output id="massOut">0.80</output>
+        <input id="mass" type="range" min="0.05" max="3" step="0.05" value="0.8">
+      </label>
+    </div>
+    <div class="row toggles">
+      <button id="mergeToggle" class="chip-btn" aria-pressed="true">충돌·합체</button>
+      <button id="vectorToggle" class="chip-btn" aria-pressed="false">속도 벡터</button>
+      <button id="comToggle" class="chip-btn" aria-pressed="true">무게중심</button>
+      <button id="labelToggle" class="chip-btn" aria-pressed="true">이름 표시</button>
+      <span class="spacer"></span>
+      <span class="keys">Space 재생 · S 스텝 · R 리셋 · 1–6 프리셋 · 휠 확대 · 드래그 발사</span>
+    </div>
+  </footer>
+
+  <div class="floaters only-mobile">
+    <button id="panelToggle" class="float-btn" aria-label="프리셋 열기">프리셋</button>
+    <button id="hudToggle" class="float-btn" aria-label="계측 열기">계측</button>
+  </div>
+
+  <div id="hint" class="hint">
+    <div class="hint-text">
+      <strong>캔버스를 드래그해 새 천체를 발사하세요</strong>
+      <span>드래그 방향·길이가 초기 속도가 됩니다 · 천체를 탭하면 추적 · 두 손가락으로 확대</span>
+    </div>
+    <button id="hintClose" class="btn tiny">알겠어요</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</main>
+
+<script src="js/physics.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

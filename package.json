@@ -1,0 +1,20 @@
+{
+  "name": "three-body-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interactive Three-Body Problem Orbit & Gravity Simulator",
+  "keywords": [
+    "three-body",
+    "n-body",
+    "gravity",
+    "physics",
+    "simulation",
+    "canvas",
+    "rk4",
+    "trisolaris"
+  ],
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "license": "MIT"
+}
