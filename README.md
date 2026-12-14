@@ -218,6 +218,6 @@ MIT License. `LICENSE` 참고.
   merge count, FPS.
 - **Merging** (optional): momentum-conserving inelastic collisions with mass-proportional
   radii, energy baseline re-anchored after each merge so the HUD reports integration error only.
-- **Tests**: `node tests/run.js` runs 38 headless checks (physics + app) with a minimal DOM stub.
+- **Tests**: `node tests/run.js` runs 39 headless checks (physics + app) with a minimal DOM stub.
 
 Open `index.html`, or serve the folder with any static server.
