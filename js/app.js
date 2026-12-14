@@ -91,6 +91,18 @@
     toastTimer = root.setTimeout(function () { el.classList.remove('show'); }, 1900);
   }
 
+  /* -------------------------------------------------------------- 사운드 */
+  // js/audio.js 가 있을 때만 소리를 낸다(없으면 조용히 넘어간다)
+  function audio() { return TB.Audio || null; }
+  function unlockAudio() {
+    var a = audio();
+    if (a && a.unlock) a.unlock();
+  }
+  function sfx(name) {
+    var a = audio();
+    if (a && a.play) a.play(name);
+  }
+
   /* --------------------------------------------------------- 좌표 변환 */
 
   function localPoint(e) {
@@ -161,6 +173,7 @@
     updateEra(true);
     updateHud();
     setPlaying(true);
+    sfx('preset');
   }
 
   function syncPresetUI() {
@@ -291,6 +304,7 @@
       if (m.t > (system.time - 0.05)) renderer.addFlash(m.x, m.y, m.color, m.radius);
     }
     mergeSeen = system.mergeTotal;
+    sfx('merge');
   }
 
   function updateCamera(dtReal) {
@@ -453,6 +467,7 @@
 
   function onPointerDown(e) {
     if (!system) return;
+    unlockAudio();
     var p = localPoint(e);
     pointers[e.pointerId] = { x: p.x, y: p.y };
     if (canvas.setPointerCapture) {
@@ -555,6 +570,7 @@
       x: x, y: y, vx: vx, vy: vy, m: state.mass, color: color, name: '', role: 'body'
     });
     system.addBody(b);
+    sfx('launch');
     toast('천체 발사 · m ' + state.mass.toFixed(2) + ' · v ' + Math.hypot(vx, vy).toFixed(2));
     updateHud();
   }
@@ -782,6 +798,7 @@
     doc.addEventListener('keydown', function (e) {
       var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      unlockAudio();
       var k = e.key;
       if (k === ' ' || k === 'Spacebar') {
         if (e.preventDefault) e.preventDefault();

@@ -49,6 +49,32 @@ python3 -m http.server 8000
 
 하단 바에서 시간 배율(0.1–4×), 중력 상수 G(0.2–2), 궤적 길이(0–2000점), 궤적 잔상,
 발사 질량(0.05–3)을 조절하고, **충돌·합체 / 속도 벡터 / 무게중심 / 이름 표시**를 켜고 끌 수 있습니다.
+같은 줄 오른쪽의 **🎵 배경음 ON/OFF · 🔊 효과음 ON/OFF** 칩으로 소리를 끌 수 있고, 이 선택은 기기에 저장됩니다.
+
+iPhone 은 화면을 **처음 만진 순간**(탭·드래그)에만 소리를 열어 주므로, 첫 터치에서 BGM 이 함께 시작됩니다.
+
+---
+
+## 사운드
+
+외부 음원 없이 `numpy` 로 직접 합성하고 `ffmpeg` 로 인코딩합니다(`python3 tools/generate_sounds.py`).
+
+| 파일 | 길이 | 내용 |
+| --- | --- | --- |
+| `sounds/bgm.mp3` | 22.0초 | 이음매 없이 반복되는 우주 앰비언트 — 55 Hz 서브 드론, Am9 패드, 펜타토닉 별의 아르페지오, 성간 바람, 원형 합성곱 리버브 |
+| `sounds/launch.mp3` | 0.62초 | 천체 발사 — 180→1150 Hz 로 올라가는 휘슬 + 바람 + 58 Hz 낮은 울림 |
+| `sounds/merge.mp3` | 0.95초 | 충돌·합체 — 유리 같은 화음 + 190→88 Hz 로 가라앉는 서브 + 반짝임 |
+| `sounds/preset.mp3` | 0.36초 | 프리셋 전환·리셋 — 620→990 Hz 디지털 블립 |
+
+**루프가 끊기지 않는 이유**
+
+1. 지속음의 주파수를 루프 길이에 맞춰 정수 주기로 양자화합니다(`f = round(f·DUR)/DUR`).
+2. 감쇠하는 종소리는 모듈러 덧셈으로 꼬리를 루프 앞부분에 겹칩니다.
+3. 리버브는 **원형 합성곱**(`fft(x)·fft(ir)` 후 역변환)이라 꼬리가 시작 부분에 감깁니다.
+
+재생은 `<audio>` 엘리먼트만 씁니다(`AudioContext` 미의존 → iPhone 에서도 소리가 납니다).
+효과음은 이름별 2개짜리 풀로 겹쳐 재생을 처리하고, 잠금 해제용 무음 재생은 140 ms 뒤 되돌립니다.
+설정은 `localStorage` 의 `tb.bgm` / `tb.sfx` 에 `1`/`0` 으로 저장됩니다.
 
 ---
 
@@ -148,17 +174,28 @@ tide = Σ_{i≠host} (m_i / d_i²) / (m_host / d_host²)
 
 ```
 three-body-simulator/
-├── index.html            # 마크업 + HUD/컨트롤
+├── index.html            # 마크업 + HUD/컨트롤 + <audio id="bgm">
 ├── style.css             # 다크 스페이스 UI, 반응형
 ├── js/
 │   ├── physics.js        # System·RK4·적응 스텝·에너지·합체 (DOM 비의존)
 │   ├── presets.js        # 여섯 가지 초기 조건과 메타데이터
 │   ├── renderer.js       # 캔버스 렌더러(발광·궤적·벡터·섬광)
-│   └── app.js            # 카메라·입력·HUD·시대 판정·에니메이션 루프
+│   ├── audio.js          # BGM·효과음 재생, ON/OFF 토글, localStorage
+│   └── app.js            # 카메라·입력·HUD·시대 판정·애니메이션 루프
+├── sounds/
+│   ├── bgm.mp3           # 22초 무한 루프 앰비언트
+│   ├── launch.mp3        # 발사
+│   ├── merge.mp3         # 합체
+│   └── preset.mp3        # 프리셋 전환
+├── tools/
+│   ├── generate_sounds.py # numpy+ffmpeg 사운드 합성기
+│   └── sync_mini_app.py   # mini-apps/three-body-simulator 동기화
 ├── tests/
 │   ├── dom-stub.js       # Node용 최소 DOM·캔버스 스텁
 │   ├── physics.test.js   # 적분 정확도·보존 법칙·합체
 │   ├── app.test.js       # 부팅·프리셋·입력·HUD·시대 배지
+│   ├── audio.test.js     # 사운드 잠금 해제·토글·저장·가시성 처리
+│   ├── page.test.js      # 페이지/사운드 자산 검사(외부 요청 0)
 │   └── run.js            # 테스트 러너
 ├── package.json
 ├── LICENSE
@@ -176,7 +213,7 @@ three-body-simulator/
 node tests/run.js      # 또는: npm test
 ```
 
-브라우저 없이 검증합니다(최소 DOM 스텁으로 `app.js`·`renderer.js`까지 실행).
+브라우저 없이 검증합니다(최소 DOM 스텁으로 `app.js`·`renderer.js`·`audio.js` 까지 실행). 현재 **52개** 통과.
 
 검증 항목:
 
@@ -188,6 +225,8 @@ node tests/run.js      # 또는: npm test
 - 합체의 질량·운동량 보존, 합체 후 에너지 기준선 재설정
 - 드래그 발사, 탭 추적, 이동 모드, 휠 줌, 단축키, 슬라이더, 토글, 리셋, 리사이즈
 - 시대 배지 노출/판정/히스테리시스, 합체 HUD, 천체 수 상한
+- 사운드: 오디오 풀·기본값·첫 제스처 잠금 해제·효과음 재생 게이트·토글 저장·가시성 처리
+- 페이지·자산: `<audio>`·토글·외부 요청 0·사운드 4종 존재
 
 ---
 

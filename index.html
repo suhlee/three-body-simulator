@@ -97,6 +97,9 @@
       <button id="vectorToggle" class="chip-btn" aria-pressed="false">속도 벡터</button>
       <button id="comToggle" class="chip-btn" aria-pressed="true">무게중심</button>
       <button id="labelToggle" class="chip-btn" aria-pressed="true">이름 표시</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="bgmToggle" class="chip-btn sound-chip" aria-pressed="true" title="배경음 켜기/끄기">🎵 배경음 <b id="bgmState">ON</b></button>
+      <button id="sfxToggle" class="chip-btn sound-chip" aria-pressed="true" title="효과음 켜기/끄기">🔊 효과음 <b id="sfxState">ON</b></button>
       <span class="spacer"></span>
       <span class="keys">Space 재생 · S 스텝 · R 리셋 · 1–6 프리셋 · 휠 확대 · 드래그 발사</span>
     </div>
@@ -118,9 +121,12 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </main>
 
+<audio id="bgm" src="sounds/bgm.mp3" loop preload="auto"></audio>
+
 <script src="js/physics.js"></script>
 <script src="js/presets.js"></script>
 <script src="js/renderer.js"></script>
+<script src="js/audio.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

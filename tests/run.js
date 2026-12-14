@@ -9,7 +9,9 @@
 
 const suites = [
   { name: 'physics', tests: require('./physics.test.js') },
-  { name: 'app', tests: require('./app.test.js') }
+  { name: 'app', tests: require('./app.test.js') },
+  { name: 'audio', tests: require('./audio.test.js') },
+  { name: 'page', tests: require('./page.test.js') }
 ];
 
 let pass = 0;
