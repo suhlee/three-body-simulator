@@ -146,6 +146,7 @@ html, body {
 
 .era {
   position: absolute;
+  pointer-events: none;
   top: 22px;
   left: 50%;
   transform: translateX(-50%);
@@ -535,6 +536,7 @@ html, body {
 
 .hint {
   position: absolute;
+  pointer-events: none;
   left: 50%;
   bottom: 168px;
   transform: translateX(-50%);
@@ -558,6 +560,8 @@ html, body {
   transform: translateX(-50%) translateY(8px);
   pointer-events: none;
 }
+
+.hint button { pointer-events: auto; }
 
 .hint-text { display: flex; flex-direction: column; gap: 3px; }
 .hint-text strong { font-size: 12.5px; font-weight: 600; }
