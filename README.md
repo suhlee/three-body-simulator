@@ -2,11 +2,13 @@
 
 세 천체의 중력만으로 이루어지는 궤도를 실시간으로 보고, 직접 손으로 밀어 보는 브라우저 시뮬레이터입니다.
 8자 안정 궤도부터 소설 《삼체》의 혼돈 시대까지, 여섯 가지 초기 조건을 프리셋으로 담았습니다.
+**2D / 3D 보기**를 버튼 하나로 오가며, 3D 에서는 궤도를 360° 돌려 보는 입체 카메라로 감상할 수 있습니다.
 빌드 도구도, 서버도, 외부 라이브러리도 필요 없습니다. `index.html` 을 열면 바로 돌아갑니다.
 
 **An interactive N-body gravity playground** — RK4 integration with adaptive sub-stepping,
-glowing canvas rendering, live energy diagnostics, and six presets including the
-Chenciner–Montgomery figure-eight and a *Trisolaris* stable/chaotic era monitor.
+glowing canvas rendering, live energy diagnostics, six presets including the
+Chenciner–Montgomery figure-eight and a *Trisolaris* stable/chaotic era monitor,
+and a **true 3D view** with a perspective orbit camera and depth-sorted glow trails.
 No build step, no dependencies, works straight from `index.html`.
 
 ---
@@ -35,16 +37,17 @@ python3 -m http.server 8000
 | --- | --- |
 | 캔버스 드래그 | 그 자리에서 새 천체를 발사 (드래그 방향·길이 = 초기 속도 벡터) |
 | 천체 탭/클릭 | 그 천체 추적 시작 (다시 빈 곳을 탭하면 무게중심 추적) |
-| 이동 모드 + 드래그 | 시점 이동 |
+| 이동 모드 + 드래그 | 시점 이동 (3D 보기에서는 **궤도 회전** — 방위각·고도) |
 | 마우스 휠 | 커서 위치를 기준으로 확대·축소 |
-| 두 손가락 | 확대·축소 + 시점 이동 (모바일) |
+| 두 손가락 | 확대·축소 + 시점 이동 / 3D 보기에서는 확대 + 시점 회전 (모바일) |
 | `Space` | 재생 / 일시정지 |
 | `S` | 한 스텝 진행 (에너지 보존을 눈으로 확인) |
 | `R` | 현재 프리셋을 처음 상태로 |
 | `F` | 화면 맞춤 |
 | `V` | 속도 벡터 표시 |
 | `C` | 추적 방식 순환 (무게중심 → 고정 → 선택 천체) |
-| `L` | 발사 모드 ↔ 이동 모드 |
+| `L` | 발사 모드 ↔ 이동(궤도 회전) 모드 |
+| `D` | **2D 보기 ↔ 3D 보기** |
 | `1` – `6` | 프리셋 전환 |
 
 하단 바에서 시간 배율(0.1–4×), 중력 상수 G(0.2–2), 궤적 길이(0–2000점), 궤적 잔상,
@@ -52,6 +55,31 @@ python3 -m http.server 8000
 같은 줄 오른쪽의 **🎵 배경음 ON/OFF · 🔊 효과음 ON/OFF** 칩으로 소리를 끌 수 있고, 이 선택은 기기에 저장됩니다.
 
 iPhone 은 화면을 **처음 만진 순간**(탭·드래그)에만 소리를 열어 주므로, 첫 터치에서 BGM 이 함께 시작됩니다.
+
+---
+
+## 2D / 3D 보기
+
+하단 바의 **2D 보기 / 3D 보기** 버튼(또는 `D` 키) 하나로 평면 보기와 입체 보기를 오갑니다.
+
+- **물리 자체가 3차원입니다.** 상태 벡터가 `[x, y, z, vx, vy, vz]` 이고, 2D 프리셋은 `z = vz = 0` 인
+  평면 문제일 뿐입니다. 3D 보기로 들어가면 **지금 돌고 있는 계를 그대로** x축 둘레로 기울이고
+  천체마다 작은 `z·vz` 를 더해 입체 궤도로 세웁니다(시간·위치·질량은 그대로).
+  2D 로 돌아가면 다시 `z = vz = 0` 으로 눕습니다.
+- **궤도 카메라**: 3D 보기에서는 `이동 모드` 가 `궤도 회전` 으로 바뀝니다. 빈 곳을 드래그하면
+  방위각(360°)과 고도(7°–83°)가 돌아가고, 손을 떼면 **관성**으로 살짝 더 돕니다.
+  두 손가락은 확대·회전, 휠은 확대·축소입니다.
+- **원근 투영**: `(x, y, z)` 를 방위각·고도·초점거리(6.4)로 투영합니다. 고도를 90° 로 두면
+  평면 보기와 정확히 같은 좌표가 됩니다(테스트로 보장).
+- **깊이 정렬**: 별과 궤적 조각을 12개 깊이 층으로 나눠 **먼 것부터** 그립니다. 가까운 별은
+  크고 밝게, 먼 별은 작고 흐리게 그려지고, 가까운 별·궤적이 먼 것 위를 지나갑니다.
+- **기준면 격자**: `z = 0` 면에 동심원 4겹 + 방사선 12개를 깔고, 천체가 있던 자리를 점선 수선과
+  작은 원으로 바닥에 표시합니다. 별이 평면에서 얼마나 떠 있는지 바로 읽힙니다.
+- **3D 발사**: 3D 보기에서 드래그하면 화면 기준면 위의 그 자리에 천체가 놓이고, 드래그 방향이
+  카메라 평면의 속도가 되며 여기에 평면 밖 성분 18% 가 더해져 입체 궤도로 날아갑니다.
+- **프리셋별 입체 정도**: 8자·라그랑주처럼 대칭이 중요한 계는 기울기만 주고(잡음 8–10%),
+  `삼체 · 혼돈 시대` 는 17%, `무작위 성단` 은 34% 로 두께를 크게 주어 입체 성단이 됩니다.
+  같은 프리셋은 언제 열어도 같은 3D 초기 조건으로 시작합니다(결정론적 시드).
 
 ---
 
@@ -101,10 +129,11 @@ iPhone 은 화면을 **처음 만진 순간**(탭·드래그)에만 소리를 �
 
 ### 적분기 (RK4 + 적응 스텝)
 
-상태 벡터 `y = [x, y, vx, vy] × N` 에 대해 고전적인 4차 룽게–쿠타를 사용합니다.
+상태 벡터 `y = [x, y, z, vx, vy, vz] × N` 에 대해 고전적인 4차 룽게–쿠타를 사용합니다.
+2D 프리셋은 `z = vz = 0` 이므로 평면 문제와 완전히 같은 궤적을 냅니다.
 
 ```
-dx/dt = v
+dr/dt = v
 dv_i/dt = Σ_{j≠i} G m_j (r_j − r_i) / (|r|² + ε²)^{3/2}
 ```
 
@@ -166,6 +195,8 @@ tide = Σ_{i≠host} (m_i / d_i²) / (m_host / d_host²)
 | 운동·위치·총 에너지 | 위의 정의 (G = 1 기준 단위) |
 | 에너지 오차 | `(E − E₀)/|E₀|` — 0.5% 이하 초록, 2% 이상 빨강 |
 | 최소 표면 간격 | 두 천체 표면 사이 최소 거리(음수면 겹침) |
+| 보기 | `2D` 또는 `3D · 고도각` |
+| 평면 이탈 \|z\| | 천체 중 가장 큰 \|z\| — 3D 궤도가 실제로 평면을 벗어난 정도 |
 | 프레임 | 초당 프레임(지수 평활) |
 
 ---
@@ -213,7 +244,7 @@ three-body-simulator/
 node tests/run.js      # 또는: npm test
 ```
 
-브라우저 없이 검증합니다(최소 DOM 스텁으로 `app.js`·`renderer.js`·`audio.js` 까지 실행). 현재 **52개** 통과.
+브라우저 없이 검증합니다(최소 DOM 스텁으로 `app.js`·`renderer.js`·`audio.js` 까지 실행). 현재 **71개** 통과.
 
 검증 항목:
 
@@ -227,6 +258,9 @@ node tests/run.js      # 또는: npm test
 - 시대 배지 노출/판정/히스테리시스, 합체 HUD, 천체 수 상한
 - 사운드: 오디오 풀·기본값·첫 제스처 잠금 해제·효과음 재생 게이트·토글 저장·가시성 처리
 - 페이지·자산: `<audio>`·토글·외부 요청 0·사운드 4종 존재
+- 3D: 2D 프리셋의 평면성, `lift3D` 의 3D 무게중심·운동량·결정론, 3D 적분의 에너지·운동량 보존,
+  3D 합체의 z 운동량, `setDimension` 왕복, 투영↔역투영, 원근 크기 차, 깊이 층·기준면 격자·바닥 자취,
+  3D 궤도 회전·관성·고도 한계, 3D 발사의 `vz`, 3D 에서의 탭 추적, 모든 프리셋의 3D 유한성
 
 ---
 
@@ -251,12 +285,18 @@ MIT License. `LICENSE` 참고.
   and an adaptive sub-step limited by the local dynamical time `τ = √(r³/G(m₁+m₂))`.
 - **Bodies**: 3 by default; drag anywhere on the canvas to launch more with a velocity
   vector, tap a body to follow it, pinch/wheel to zoom.
+- **2D / 3D view**: one tap (or `D`) lifts the running system out of the plane into a true 3D
+  orbit; drag empty space to orbit the perspective camera (360° azimuth, 7°–83° elevation,
+  smooth inertia), pinch to zoom. Stars and trail segments are depth-bucketed and drawn
+  back-to-front with perspective-scaled radius and depth-attenuated glow, over a `z = 0`
+  reference grid with height drop-lines.
 - **Presets**: figure-eight (Chenciner–Montgomery), Trisolaris chaos with a stable/chaotic
   era monitor, Lagrange equilateral, Pythagorean 3-4-5, Sun–Earth–Moon, and a random cluster.
 - **Diagnostics**: elapsed time, KE/PE/total energy, energy drift, minimum separation,
-  merge count, FPS.
+  merge count, max |z|, view mode, FPS.
 - **Merging** (optional): momentum-conserving inelastic collisions with mass-proportional
   radii, energy baseline re-anchored after each merge so the HUD reports integration error only.
-- **Tests**: `node tests/run.js` runs 39 headless checks (physics + app) with a minimal DOM stub.
+- **Tests**: `node tests/run.js` runs 71 headless checks (physics + app + audio + page) with a
+  minimal DOM stub.
 
 Open `index.html`, or serve the folder with any static server.

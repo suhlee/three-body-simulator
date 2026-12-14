@@ -430,6 +430,20 @@ html, body {
 }
 .icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
 
+/* 2D / 3D 보기 버튼 */
+.btn.view-btn svg { opacity: 0.9; }
+
+.btn.view-btn[aria-pressed="true"] {
+  border-color: rgba(167, 139, 250, 0.55);
+  background: linear-gradient(120deg, rgba(110, 231, 255, 0.16), rgba(167, 139, 250, 0.22));
+  color: #e6dcff;
+  box-shadow: 0 0 18px rgba(140, 120, 255, 0.24);
+}
+
+/* 3D 보기: 빈 곳 드래그로 시점 회전 */
+#stage.mode-3d #space { cursor: grab; }
+#stage.mode-3d.is-panning #space { cursor: grabbing; }
+
 /* 슬라이더 */
 .sliders {
   display: grid;

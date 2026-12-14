@@ -4,6 +4,9 @@
  *
  * 좌표계: G = 1, 질량 1 ≈ 태양 질량, 길이 1 ≈ 임의 단위(화면 스케일은 view 로 맞춘다).
  * 각 프리셋은 자체 dt(적분 간격)와 softening 을 가진다 — 근접 통과가 잦은 계일수록 작게.
+ *
+ * 모든 프리셋의 기본형은 평면(z = vz = 0) 문제다. 3D 보기에서는 lift3D() 가
+ * 같은 초기 조건을 z 방향으로 기울이고 살짝 흔들어 입체 궤도로 만든다.
  */
 (function (root) {
   'use strict';
@@ -11,24 +14,49 @@
   var TB = root.TB || (root.TB = {});
   var TAU = Math.PI * 2;
 
-  function body(x, y, vx, vy, m, color, name, role) {
-    return { x: x, y: y, vx: vx, vy: vy, m: m, color: color, name: name || '', role: role || 'star' };
+  function body(x, y, vx, vy, m, color, name, role, z, vz) {
+    return {
+      x: x, y: y, z: z || 0,
+      vx: vx, vy: vy, vz: vz || 0,
+      m: m, color: color, name: name || '', role: role || 'star'
+    };
   }
 
   /** 무게중심을 원점·정지 상태로 옮긴다(카메라 추적이 흔들리지 않도록). */
   function recenter(list) {
-    var M = 0, cx = 0, cy = 0, px = 0, py = 0, i, b;
+    var M = 0, cx = 0, cy = 0, px = 0, py = 0, pz = 0, i, b;
     for (i = 0; i < list.length; i++) {
       b = list[i];
       M += b.m; cx += b.m * b.x; cy += b.m * b.y;
-      px += b.m * b.vx; py += b.m * b.vy;
+      px += b.m * b.vx; py += b.m * b.vy; pz += b.m * (b.vz || 0);
     }
     if (M <= 0) return list;
-    cx /= M; cy /= M; px /= M; py /= M;
+    cx /= M; cy /= M; px /= M; py /= M; pz /= M;
     for (i = 0; i < list.length; i++) {
       b = list[i];
       b.x -= cx; b.y -= cy;
       b.vx -= px; b.vy -= py;
+      // 3D 성분은 평면 프리셋에서 0 이므로 결과도 그대로 0 이다
+      b.vz = (b.vz || 0) - pz;
+    }
+    return list;
+  }
+
+  /** 무게중심·총운동량을 3차원에서 0 으로 맞춘다 */
+  function recenter3(list) {
+    var M = 0, cx = 0, cy = 0, cz = 0, px = 0, py = 0, pz = 0, i, b;
+    for (i = 0; i < list.length; i++) {
+      b = list[i];
+      M += b.m;
+      cx += b.m * b.x; cy += b.m * b.y; cz += b.m * (b.z || 0);
+      px += b.m * b.vx; py += b.m * b.vy; pz += b.m * (b.vz || 0);
+    }
+    if (M <= 0) return list;
+    cx /= M; cy /= M; cz /= M; px /= M; py /= M; pz /= M;
+    for (i = 0; i < list.length; i++) {
+      b = list[i];
+      b.x -= cx; b.y -= cy; b.z = (b.z || 0) - cz;
+      b.vx -= px; b.vy -= py; b.vz = (b.vz || 0) - pz;
     }
     return list;
   }
@@ -40,6 +68,16 @@
       s = (s * 1664525 + 1013904223) >>> 0;
       return s / 4294967296;
     };
+  }
+
+  /** 문자열 → 안정된 32비트 시드 */
+  function hashSeed(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h * 16777619) >>> 0;
+    }
+    return h >>> 0;
   }
 
   /* ------------------------------------------------------------ 8자 궤도 */
@@ -113,6 +151,7 @@
   }
 
   /* --------------------------------------------------------- 무작위 성단 */
+  /* 평면 원반 성단. 3D 보기에서는 lift3D 가 두께를 크게 주어 입체 성단이 된다. */
   function cluster() {
     var rnd = seeded(20261214);
     var palette = ['#6ee7ff', '#ff9ad5', '#ffe066', '#9d7bff', '#4ade80', '#ff8a5c', '#5eb0ff', '#ff6b6b'];
@@ -125,6 +164,54 @@
       out.push(body(px, py, -v * Math.sin(th), v * Math.cos(th), 0.4 + 1.1 * rnd(), palette[i], ''));
     }
     return recenter(out);
+  }
+
+  /* ------------------------------------------------------- 3D 로 들어올리기 */
+
+  /**
+   * 평면 초기 조건을 입체 궤도로 옮긴다.
+   *  1) x축 둘레로 tilt 만큼 기울인다(궤도면이 화면 평면에서 비켜선다)
+   *  2) 천체마다 결정론적 z·vz 잡음을 준다(진짜 3D 궤도 → 깊이 정렬이 살아난다)
+   *  3) 무게중심·총운동량을 3D 에서 0 으로 다시 맞춘다
+   *
+   * @param {Array}  specs  평면 초기 조건
+   * @param {{tilt?:number, depth?:number, seed?:number}} opts
+   */
+  function lift3D(specs, opts) {
+    opts = opts || {};
+    var tilt = opts.tilt == null ? 0.36 : opts.tilt;
+    var depth = opts.depth == null ? 0.13 : opts.depth;
+    var rnd = seeded(opts.seed == null ? 20261214 : opts.seed);
+    var ct = Math.cos(tilt), st = Math.sin(tilt);
+
+    var R = 0, V = 0, i, s;
+    for (i = 0; i < specs.length; i++) {
+      s = specs[i];
+      R = Math.max(R, Math.hypot(s.x, s.y));
+      V = Math.max(V, Math.hypot(s.vx || 0, s.vy || 0));
+    }
+    if (!R) R = 1;
+    if (!V) V = 1;
+
+    var out = [];
+    for (i = 0; i < specs.length; i++) {
+      s = specs[i];
+      var jz = (rnd() - 0.5) * 2 * depth * R;
+      var jvz = (rnd() - 0.5) * 2 * depth * V;
+      out.push({
+        x: s.x,
+        y: s.y * ct,
+        z: s.y * st + jz,
+        vx: s.vx || 0,
+        vy: (s.vy || 0) * ct,
+        vz: (s.vy || 0) * st + jvz,
+        m: s.m,
+        color: s.color,
+        name: s.name || '',
+        role: s.role || 'star'
+      });
+    }
+    return recenter3(out);
   }
 
   var presets = [
@@ -142,6 +229,8 @@
       view: 1.6,
       era: false,
       merge: false,
+      tilt3d: 0.42,
+      depth3d: 0.10,
       build: figureEight
     },
     {
@@ -158,6 +247,8 @@
       view: 1.9,
       era: true,
       merge: false,
+      tilt3d: 0.5,
+      depth3d: 0.17,
       build: trisolaris
     },
     {
@@ -174,6 +265,8 @@
       view: 1.5,
       era: false,
       merge: false,
+      tilt3d: 0.55,
+      depth3d: 0.08,
       build: lagrange
     },
     {
@@ -190,6 +283,8 @@
       view: 2.6,
       era: false,
       merge: false,
+      tilt3d: 0.34,
+      depth3d: 0.14,
       build: pythagorean
     },
     {
@@ -206,6 +301,8 @@
       view: 1.3,
       era: false,
       merge: false,
+      tilt3d: 0.4,
+      depth3d: 0.10,
       build: solar
     },
     {
@@ -222,6 +319,8 @@
       view: 2.2,
       era: false,
       merge: true,
+      tilt3d: 0.62,
+      depth3d: 0.34,
       build: cluster
     }
   ];
@@ -229,7 +328,25 @@
   var byId = {};
   for (var i = 0; i < presets.length; i++) byId[presets[i].id] = presets[i];
 
+  /**
+   * 프리셋의 3D 초기 조건.
+   * 프리셋이 직접 build3d 를 주면 그것을, 아니면 build() 를 lift3D 로 들어올린다.
+   */
+  function build3D(p) {
+    if (p.build3d) return p.build3d();
+    return lift3D(p.build(), {
+      tilt: p.tilt3d,
+      depth: p.depth3d,
+      seed: hashSeed(p.id)
+    });
+  }
+
   TB.presets = presets;
   TB.presetById = byId;
   TB.presetDefaults = { dt: 0.0015, softening: 0.01, timeScale: 1.2, view: 2.0 };
+  TB.lift3D = lift3D;
+  TB.build3D = build3D;
+  TB.recenter3 = recenter3;
+  TB.hashSeed = hashSeed;
+  TB.seeded = seeded;
 })(typeof window !== 'undefined' ? window : globalThis);

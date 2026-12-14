@@ -214,4 +214,130 @@ test('makeBody 는 기본값을 채운다', function () {
   assert.ok(b.id > 0);
 });
 
+/* ---------------------------------------------------------------- 3D 물리 */
+
+test('2D 프리셋은 모두 평면(z = vz = 0) 초기 조건을 갖는다', function () {
+  TB.presets.forEach(function (p) {
+    p.build().forEach(function (b, i) {
+      assert.strictEqual(b.z || 0, 0, p.id + ' #' + i + ' z');
+      assert.strictEqual(b.vz || 0, 0, p.id + ' #' + i + ' vz');
+    });
+  });
+});
+
+test('lift3D 는 평면 초기 조건을 입체로 옮기고 3D 무게중심·운동량을 0 에 맞춘다', function () {
+  TB.presets.forEach(function (p) {
+    const specs = TB.lift3D(p.build(), { seed: 7 });
+    let M = 0, cx = 0, cy = 0, cz = 0, px = 0, py = 0, pz = 0, maxZ = 0, maxVz = 0;
+    specs.forEach(function (s) {
+      M += s.m;
+      cx += s.m * s.x; cy += s.m * s.y; cz += s.m * s.z;
+      px += s.m * s.vx; py += s.m * s.vy; pz += s.m * s.vz;
+      maxZ = Math.max(maxZ, Math.abs(s.z));
+      maxVz = Math.max(maxVz, Math.abs(s.vz));
+    });
+    assert.ok(Math.abs(cx / M) < 1e-9, p.id + ' COM x');
+    assert.ok(Math.abs(cy / M) < 1e-9, p.id + ' COM y');
+    assert.ok(Math.abs(cz / M) < 1e-9, p.id + ' COM z');
+    assert.ok(Math.abs(px / M) < 1e-9, p.id + ' P x');
+    assert.ok(Math.abs(py / M) < 1e-9, p.id + ' P y');
+    assert.ok(Math.abs(pz / M) < 1e-9, p.id + ' P z');
+    assert.ok(maxZ > 1e-4, p.id + ' z 가 살아 있어야 한다: ' + maxZ);
+    assert.ok(maxVz > 1e-4, p.id + ' vz 가 살아 있어야 한다: ' + maxVz);
+  });
+});
+
+test('lift3D 는 결정론적이다(같은 시드 → 같은 초기 조건)', function () {
+  const p = TB.presetById.trisolaris;
+  const a = TB.lift3D(p.build(), { seed: 11 });
+  const b = TB.lift3D(p.build(), { seed: 11 });
+  a.forEach(function (s, i) {
+    assert.strictEqual(s.z, b[i].z);
+    assert.strictEqual(s.vz, b[i].vz);
+  });
+  const c = TB.lift3D(p.build(), { seed: 12 });
+  assert.notStrictEqual(a[0].z, c[0].z, '시드가 다르면 값도 다르다');
+});
+
+test('build3D 는 프리셋마다 3D 초기 조건을 만든다', function () {
+  TB.presets.forEach(function (p) {
+    const specs = TB.build3D(p);
+    assert.strictEqual(specs.length, p.build().length, p.id + ' 천체 수');
+    const planar = specs.every(function (s) { return (s.z || 0) === 0 && (s.vz || 0) === 0; });
+    assert.ok(!planar, p.id + ' 은 3D 여야 한다');
+  });
+});
+
+test('3D 계에서도 에너지·운동량이 보존되고 z 방향 운동이 생긴다', function () {
+  const p = TB.presetById.trisolaris;
+  const sys = new TB.System({ G: 1, softening: p.softening, dt: p.dt });
+  TB.build3D(p).forEach(function (spec) { sys.addBody(TB.makeBody(spec)); });
+  sys.E0 = sys.energy().total;
+  assert.ok(!sys.isPlanar(), '입체로 시작');
+  const z0 = sys.maxOutOfPlane();
+  assert.ok(z0 > 0.01, '초기 |z| ' + z0.toFixed(3));
+  sys.advance(6, 500000);
+  assert.ok(sys.isFinite(), '발산');
+  assert.ok(Math.abs(sys.stats().drift) < 1e-4, '에너지 오차 ' + sys.stats().drift.toExponential(2));
+  const mom = sys.momentum();
+  assert.ok(Math.hypot(mom.x, mom.y, mom.z) < 1e-8, '3D 운동량 ' + Math.hypot(mom.x, mom.y, mom.z).toExponential(2));
+  assert.ok(sys.maxOutOfPlane() > 0.01, 'z 운동이 유지된다');
+});
+
+test('3D 합체는 z 방향 운동량까지 보존한다', function () {
+  const sys = new TB.System({ G: 1, softening: 0.004, dt: 0.001, merge: true });
+  sys.addBody(TB.makeBody({ x: -0.05, y: 0, z: 0.02, vx: 1, vy: 0.3, vz: 0.5, m: 1 }));
+  sys.addBody(TB.makeBody({ x: 0.05, y: 0, z: -0.02, vx: -1, vy: -0.1, vz: -0.2, m: 3 }));
+  const p0 = sys.momentum();
+  for (let i = 0; i < 400; i++) sys.step(0.001);
+  assert.strictEqual(sys.bodies.length, 1, '하나로 합체');
+  const b = sys.bodies[0];
+  assert.ok(Math.abs(b.m - 4) < 1e-9, '질량 ' + b.m);
+  const p1 = sys.momentum();
+  assert.ok(Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z) < 1e-9, '3D 운동량 보존');
+  assert.ok(Math.abs(sys.merges[0].z - (-0.01)) < 1e-4, '합체 위치 z ' + sys.merges[0].z);
+  assert.ok(Math.abs(sys.merges[0].z + 0.02) > 1e-3, '질량 가중 평균이지 큰 천체 자리가 아니다');
+  /* 합체 뒤에는 합치기된 z 운동량으로 계속 움진다 */
+  assert.ok(Math.abs(b.vz - (-0.025)) < 1e-9, '합체 속도 vz ' + b.vz);
+});
+
+test('setDimension 으로 3D 로 들어올렸다가 평면으로 다시 눕힐 수 있다', function () {
+  const b = build('figure8', false);
+  const sys = b.sys;
+  assert.ok(sys.isPlanar(), '평면에서 시작');
+  const t0 = sys.time;
+
+  sys.setDimension(true, { tilt: 0.4, depth: 0.16, random: TB.seeded(3) });
+  assert.ok(!sys.isPlanar(), 'z 가 생긴다');
+  assert.ok(sys.maxOutOfPlane() > 0.01, '|z| ' + sys.maxOutOfPlane().toFixed(3));
+  assert.strictEqual(sys.bodies[0].trail.length, 0, '궤적은 새로 쌓는다');
+  const com = sys.centerOfMass();
+  assert.ok(Math.abs(com.z) < 1e-9, 'COM z ' + com.z);
+  const mom = sys.momentum();
+  assert.ok(Math.abs(mom.z) < 1e-9, 'P z ' + mom.z);
+  assert.strictEqual(sys.time, t0, '시각은 그대로');
+
+  sys.advance(2, 200000);
+  assert.ok(sys.isFinite(), '3D 적분 유한');
+  assert.ok(sys.maxOutOfPlane() > 0.01, 'z 운동 유지');
+
+  sys.setDimension(false, {});
+  assert.ok(sys.isPlanar(), '평면으로 복귀');
+  assert.strictEqual(sys.bodies[0].z, 0);
+  assert.strictEqual(sys.bodies[0].vz, 0);
+});
+
+test('3D 상태 벡터: 운동 에너지·최대 속도·무게중심이 z 까지 포함한다', function () {
+  const sys = new TB.System({ G: 1 });
+  sys.addBody(TB.makeBody({ x: 1, y: 2, z: 3, vx: 0.1, vy: 0.2, vz: 0.3, m: 2 }));
+  const e = sys.energy();
+  assert.ok(Math.abs(e.ke - 0.5 * 2 * (0.01 + 0.04 + 0.09)) < 1e-12, '3D 운동 에너지 ' + e.ke);
+  assert.ok(Math.abs(sys.maxSpeed() - Math.hypot(0.1, 0.2, 0.3)) < 1e-12, '3D 최대 속도');
+  const com = sys.centerOfMass();
+  assert.ok(Math.abs(com.z - 3) < 1e-12, 'COM z');
+  const mom = sys.momentum();
+  assert.ok(Math.abs(mom.z - 0.6) < 1e-12, 'P z');
+  assert.ok(Math.abs(sys.maxOutOfPlane() - 3) < 1e-12, 'max|z|');
+});
+
 module.exports = tests;

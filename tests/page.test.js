@@ -63,6 +63,16 @@ test('사운드 파일 4종이 모두 있고 BGM 이 충분히 길다', function
   assert.ok(fs.statSync(path.join(dir, 'bgm.mp3')).size > 150000, 'BGM 이 22초 분량보다 작다');
 });
 
+test('2D/3D 보기 버튼·HUD 표시가 있고 스타일이 있다', function () {
+  has(html, 'id="view3dBtn"', '2D/3D 버튼');
+  has(html, 'id="view3dLabel"', '버튼 라벨');
+  has(html, 'id="hudView"', 'HUD 보기 표시');
+  has(html, 'id="hudZ"', 'HUD 평면 이탈');
+  has(css, '.view-btn', '2D/3D 버튼 스타일');
+  has(css, '.mode-3d', '3D 커서 스타일');
+  has(html, 'js/renderer.js', '렌더러 스크립트');
+});
+
 test('외부 요청 없이 동작한다(스크립트·스타일·이미지 모두 로컬)', function () {
   assert.strictEqual(html.indexOf('src="http'), -1, '외부 스크립트/이미지');
   assert.strictEqual(html.indexOf('href="http'), -1, '외부 스타일');

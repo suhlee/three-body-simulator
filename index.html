@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05060f">
 <title>삼체 궤도 시뮬레이터 — Three-Body Orbit Simulator</title>
-<meta name="description" content="RK4 적분으로 삼체 문제를 실시간 체험하는 중력 궤도 시뮬레이터. 8자 궤도·삼체 혼돈·라그랑주 삼각형·피타고라스 3-4-5 프리셋, 충돌·합체, 에너지 보존 계측.">
+<meta name="description" content="RK4 적분으로 삼체 문제를 실시간 체험하는 중력 궤도 시뮬레이터. 2D/3D 보기 전환, 3D 궤도 카메라(시점 회전·관성·줌), 8자 궤도·삼체 혼돈·라그랑주 삼각형·피타고라스 3-4-5 프리셋, 충돌·합체, 에너지 보존 계측.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070a16'/%3E%3Ccircle cx='24' cy='24' r='10' fill='%23ffd166'/%3E%3Ccircle cx='45' cy='35' r='7' fill='%236ee7ff'/%3E%3Ccircle cx='30' cy='46' r='5' fill='%23ff9ad5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -54,6 +54,8 @@
       <div><dt>에너지 오차</dt><dd id="hudDrift">0.000%</dd></div>
       <div><dt>최소 표면 간격</dt><dd id="hudMin">0.00</dd></div>
       <div><dt>합체</dt><dd id="hudMerges">0</dd></div>
+      <div><dt>보기</dt><dd id="hudView">2D</dd></div>
+      <div><dt>평면 이탈 |z|</dt><dd id="hudZ">0.00</dd></div>
       <div><dt>프레임</dt><dd id="hudFps">60</dd></div>
     </dl>
   </section>
@@ -67,6 +69,10 @@
       <button id="stepBtn" class="btn" title="한 스텝 진행 (S)">한 스텝</button>
       <button id="resetBtn" class="btn" title="처음 상태로 (R)">리셋</button>
       <button id="fitBtn" class="btn" title="화면 맞춤 (F)">화면 맞춤</button>
+      <button id="view3dBtn" class="btn toggle view-btn" aria-pressed="false" title="2D / 3D 보기 전환 (D)">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 1.8 2.4 6.9v10.2L12 22.2l9.6-5.1V6.9zm0 2.4 6.8 3.6-6.8 3.6-6.8-3.6zM4.4 9.6 10.6 12.9v6.7l-6.2-3.3zm15.2 0v6.7l-6.2 3.3v-6.7z"/></svg>
+        <span id="view3dLabel">2D 보기</span>
+      </button>
       <span class="spacer"></span>
       <button id="modeBtn" class="btn toggle" aria-pressed="true" title="발사 / 이동 모드 (L)">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20l7-2.6L20 4 10.6 13z"/></svg>
@@ -101,7 +107,7 @@
       <button id="bgmToggle" class="chip-btn sound-chip" aria-pressed="true" title="배경음 켜기/끄기">🎵 배경음 <b id="bgmState">ON</b></button>
       <button id="sfxToggle" class="chip-btn sound-chip" aria-pressed="true" title="효과음 켜기/끄기">🔊 효과음 <b id="sfxState">ON</b></button>
       <span class="spacer"></span>
-      <span class="keys">Space 재생 · S 스텝 · R 리셋 · 1–6 프리셋 · 휠 확대 · 드래그 발사</span>
+      <span class="keys">Space 재생 · S 스텝 · R 리셋 · D 2D/3D · L 모드 · 1–6 프리셋 · 휠 확대 · 드래그 발사</span>
     </div>
   </footer>
 
@@ -113,7 +119,7 @@
   <div id="hint" class="hint">
     <div class="hint-text">
       <strong>캔버스를 드래그해 새 천체를 발사하세요</strong>
-      <span>드래그 방향·길이가 초기 속도가 됩니다 · 천체를 탭하면 추적 · 두 손가락으로 확대</span>
+      <span>드래그 방향·길이가 초기 속도가 됩니다 · 천체를 탭하면 추적 · 두 손가락으로 확대 · <b>D</b> 키나 <b>2D/3D</b> 버튼으로 입체 보기</span>
     </div>
     <button id="hintClose" class="btn tiny">알겠어요</button>
   </div>

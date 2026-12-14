@@ -371,4 +371,201 @@ test('일시정지 상태에서도 렌더링이 반복된다', function () {
   state.playing = true;
 });
 
+/* ------------------------------------------------------------- 3D 보기 */
+
+test('2D/3D 버튼이 보기를 전환하고 계를 입체로 세운다', function () {
+  App.loadPreset('trisolaris');
+  App.setView3D(false);
+  App.setMode('launch');
+  assert.strictEqual(state.view3d, false);
+  assert.strictEqual(txt('view3dLabel'), '2D 보기');
+  assert.ok(sys().isPlanar(), '기본은 평면');
+
+  dom.get('view3dBtn').dispatch('click', { type: 'click' });
+  assert.strictEqual(state.view3d, true);
+  assert.strictEqual(txt('view3dLabel'), '3D 보기');
+  assert.strictEqual(dom.get('view3dBtn').getAttribute('aria-pressed'), 'true');
+  assert.ok(!sys().isPlanar(), 'z 가 생긴다');
+  assert.ok(sys().maxOutOfPlane() > 0.01, '|z| ' + sys().maxOutOfPlane().toFixed(3));
+  assert.ok(txt('hudView').indexOf('3D') === 0, 'HUD 보기 표시: ' + txt('hudView'));
+  assert.ok(num('hudZ') > 0.01, 'HUD 평면 이탈: ' + txt('hudZ'));
+
+  /* 3D 에서는 바로 드래그로 시점을 돌릴 수 있게 궤도 회전 모드 */
+  assert.strictEqual(state.mode, 'pan');
+  assert.strictEqual(txt('modeLabel'), '궤도 회전');
+
+  dom.runFrames(20);
+  assert.ok(sys().isFinite(), '3D 적분 유한');
+
+  dom.get('view3dBtn').dispatch('click', { type: 'click' });
+  assert.strictEqual(state.view3d, false);
+  assert.ok(sys().isPlanar(), '평면으로 되돌아온다');
+  assert.strictEqual(txt('hudView'), '2D');
+  assert.ok(num('hudZ') < 1e-9, 'HUD |z| 0');
+});
+
+test('3D 보기에서 드래그하면 방위각·고도가 돌아가고 관성이 남는다', function () {
+  App.loadPreset('figure8');
+  App.setView3D(true);
+  App.setMode('pan');
+  const az0 = cam().az;
+  const el0 = cam().el;
+  pointer('pointerdown', 640, 500);
+  pointer('pointermove', 700, 540);
+  pointer('pointerup', 700, 540);
+  assert.ok(Math.abs(cam().az - az0) > 0.05, '방위각 회전 ' + (cam().az - az0).toFixed(3));
+  assert.ok(cam().el < el0, '고도가 내려간다 (카메라가 낮아진다)');
+  assert.ok(cam().el >= 0.12 - 1e-9 && cam().el <= 1.45 + 1e-9, '고도 범위 ' + cam().el);
+  assert.ok(Math.abs(App.getSpin().az) > 0, '관성 저장');
+
+  const azAfter = cam().az;
+  dom.runFrames(6);
+  assert.ok(Math.abs(cam().az - azAfter) > 1e-4, '관성으로 계속 돈다');
+
+  /* 고도 상한을 넘도록 밀어도 잘린다 */
+  pointer('pointerdown', 640, 400);
+  pointer('pointermove', 640, -400);
+  pointer('pointerup', 640, -400);
+  assert.ok(cam().el <= 1.45 + 1e-9, '고도 상한 ' + cam().el);
+  assert.ok(cam().el >= 0.12 - 1e-9, '고도 하한 ' + cam().el);
+  dom.runFrames(3);
+  assert.ok(sys().isFinite());
+});
+
+test('3D 에서 발사한 천체는 평면 밖 속도 성분까지 갖는다', function () {
+  App.loadPreset('figure8');
+  App.setView3D(true);
+  App.setMode('launch');
+  const before = sys().bodies.length;
+  pointer('pointerdown', 520, 470);
+  pointer('pointermove', 580, 420);
+  pointer('pointerup', 580, 420);
+  assert.strictEqual(sys().bodies.length, before + 1, '천체 추가');
+  const b = sys().bodies[sys().bodies.length - 1];
+  assert.ok(Math.abs(b.vz) > 0.02, 'vz ' + b.vz.toFixed(3));
+  assert.ok(Math.hypot(b.vx, b.vy, b.vz) > 0.2, '속도 크기');
+  assert.ok(Math.abs(b.z) < 1e-9, '발사 지점은 z = 0 기준면');
+  dom.runFrames(12);
+  assert.ok(sys().isFinite());
+  assert.ok(Math.abs(b.z) > 1e-6, '발사 뒤 평면을 벗어난다');
+});
+
+test('3D 보기에서도 천체를 톡 누르면 추적한다', function () {
+  App.loadPreset('figure8');
+  App.setView3D(true);
+  App.setMode('pan');
+  dom.runFrames(2);
+  const b = sys().bodies[0];
+  const p = renderer().project(b.x, b.y, b.z, cam(), cam().zoom);
+  pointer('pointerdown', p.x, p.y);
+  pointer('pointerup', p.x, p.y);
+  assert.strictEqual(state.follow, 'body', '추적 시작');
+  assert.strictEqual(state.followId, b.id);
+  assert.strictEqual(txt('followBtn'), '선택 추적');
+});
+
+test('투영: 고도 90°·방위 0° 는 2D 좌표와 같고, 높은 천체가 가깝게 보인다', function () {
+  const r = renderer();
+  const top = { x: 0, y: 0, z: 0, zoom: 1, az: 0, el: Math.PI / 2 };
+  const s = r.scale(1);
+  const p = r.project(0.7, -0.4, 0, top, 1);
+  assert.ok(Math.abs(p.x - (r.centerX() + 0.7 * s)) < 1e-9, '평면 보기 x');
+  assert.ok(Math.abs(p.y - (r.centerY() + 0.4 * s)) < 1e-9, '평면 보기 y');
+  assert.ok(Math.abs(p.persp - 1) < 1e-6, '기준면 원근 1');
+
+  const tilt = { x: 0, y: 0, z: 0, zoom: 1, az: 0, el: 1.0 };
+  const up = r.project(0, 0, 0.8, tilt, 1);
+  const down = r.project(0, 0, -0.8, tilt, 1);
+  assert.ok(up.depth < down.depth, 'z 가 높은 천체가 카메라에 가깝다');
+  assert.ok(up.persp > down.persp, '가까운 천체의 원근 배율이 크다');
+  assert.ok(up.y < down.y, '높은 천체가 화면 위쪽');
+});
+
+test('화면 → 기준면 역투영이 투영의 역이 된다', function () {
+  const r = renderer();
+  const c = { x: 0.2, y: -0.1, z: 0, zoom: 1.4, az: -0.6, el: 1.0 };
+  [[700, 300], [300, 620], [640, 400]].forEach(function (xy) {
+    const w = r.unprojectPlane(xy[0], xy[1], c, 1.4);
+    assert.ok(Math.abs(w.z) < 1e-9, 'z = 0');
+    const p = r.project(w.x, w.y, 0, c, 1.4);
+    const err = Math.hypot(p.x - xy[0], p.y - xy[1]);
+    assert.ok(err < 2, '화면 복귀 오차 ' + err.toFixed(2));
+  });
+});
+
+test('3D 렌더는 기준면 격자·그림자·궤적을 그리고 좌표가 모두 유한하다', function () {
+  const log = [];
+  App.loadPreset('trisolaris');
+  App.setView3D(true);
+  const c0 = renderer().counters;
+  const framesBefore = c0.frames3d;
+  setRecorder(log);
+  try {
+    dom.runFrames(24);
+  } finally {
+    setRecorder(null);
+  }
+  assert.ok(renderer().counters.frames3d > framesBefore, '3D 프레임이 돈다');
+  assert.ok(renderer().counters.grids > 0, '기준면 격자');
+  assert.ok(renderer().counters.trailChunks > 0, '궤적 조각');
+  assert.ok(renderer().counters.shadowMarks > 0, '바닥 자취');
+
+  assert.ok(log.length > 300, '그리기 호출 수 ' + log.length);
+  const ops = new Set(log.map(function (c) { return c.op; }));
+  ['setTransform', 'clearRect', 'drawImage', 'arc', 'stroke', 'lineTo'].forEach(function (op) {
+    assert.ok(ops.has(op), op + ' 호출 없음');
+  });
+  log.forEach(function (c) {
+    c.args.forEach(function (a) {
+      if (typeof a === 'number') assert.ok(isFinite(a), c.op + ' 인자에 NaN/Infinity');
+    });
+  });
+  App.setView3D(false);
+});
+
+test('3D 보기에서 모든 프리셋이 프레임을 돌려도 유한하고 z 가 살아 있다', function () {
+  TB.presets.forEach(function (p) {
+    App.setView3D(false);
+    App.loadPreset(p.id);
+    App.setView3D(true);
+    dom.runFrames(60);
+    assert.ok(sys().isFinite(), p.id + ' 발산');
+    assert.ok(sys().maxOutOfPlane() > 1e-6, p.id + ' z 유지');
+    ['hudTime', 'hudView', 'hudZ', 'hudDrift', 'hudMin'].forEach(function (id) {
+      const v = txt(id);
+      assert.ok(v.length > 0 && v.indexOf('NaN') < 0 && v.indexOf('—') < 0, p.id + ' ' + id + '=' + v);
+    });
+  });
+  App.setView3D(false);
+});
+
+test('3D 보기에서 프리셋을 고르면 3D 초기 조건으로 시작한다', function () {
+  App.setView3D(true);
+  App.loadPreset('cluster');
+  assert.ok(!sys().isPlanar(), '입체 성단');
+  assert.ok(sys().maxOutOfPlane() > 0.05, '성단 두께 ' + sys().maxOutOfPlane().toFixed(3));
+  const first = sys().bodies.map(function (b) { return b.z.toFixed(5); }).join(',');
+  App.loadPreset('cluster');
+  const second = sys().bodies.map(function (b) { return b.z.toFixed(5); }).join(',');
+  assert.strictEqual(first, second, '같은 프리셋은 같은 초기 조건(결정론)');
+  App.setView3D(false);
+  App.loadPreset('cluster');
+  assert.ok(sys().isPlanar(), '2D 보기에서는 평면으로 시작');
+});
+
+test('3D 화면 맞춤은 기본 시점으로 돌아간다', function () {
+  App.loadPreset('figure8');
+  App.setView3D(true);
+  cam().az = 2.4;
+  cam().el = 0.3;
+  cam().zoom = 4;
+  dom.get('fitBtn').dispatch('click', { type: 'click' });
+  assert.ok(Math.abs(cam().zoom - 1) < 1e-9, 'zoom 1');
+  assert.ok(Math.abs(cam().el - 1.02) < 1e-6, 'el 기본값');
+  assert.ok(Math.abs(cam().az + 0.62) < 1e-6, 'az 기본값');
+  dom.runFrames(4);
+  assert.ok(sys().isFinite());
+  App.setView3D(false);
+});
+
 module.exports = tests;

@@ -2,7 +2,7 @@
  * 삼체 궤도 시뮬레이터 — 앱
  * Three-Body Simulator — UI, camera, input, animation loop
  *
- * 필요한 전역: TB.System, TB.makeBody, TB.presets, TB.Renderer
+ * 필요한 전역: TB.System, TB.makeBody, TB.presets, TB.build3D, TB.Renderer
  */
 (function (root) {
   'use strict';
@@ -13,6 +13,14 @@
   var RAF = root.requestAnimationFrame
     ? root.requestAnimationFrame.bind(root)
     : function (cb) { return root.setTimeout(function () { cb(Date.now()); }, 16); };
+
+  var TAU = Math.PI * 2;
+
+  /* 3D 카메라 기본값 — 고도 58°, 방위 -35° */
+  var DEFAULT_AZ = -0.62;
+  var DEFAULT_EL = 1.02;
+  var EL_MIN = 0.12;          // 기준면(z=0) 위로 유지: 아래에서 올려다보지 않는다
+  var EL_MAX = 1.45;          // 83° (거의 수직)
 
   /* -------------------------------------------------------------- 상태 */
 
@@ -28,21 +36,24 @@
     vectors: false,
     labels: true,
     com: true,
-    mode: 'launch',      // 'launch' | 'pan'
+    mode: 'launch',      // 'launch' | 'pan'(이동 또는 궤도 회전)
     follow: 'com',       // 'com' | 'fixed' | 'body'
-    followId: null
+    followId: null,
+    view3d: false
   };
 
   var MAX_BODIES = 40;
   var VELOCITY_GAIN = 2.0;     // 드래그 픽셀 → 세계 속도
   var LAUNCH_MIN_PX = 7;
+  var LAUNCH_DEPTH = 0.18;     // 3D 발사 시 평면 밖으로 주는 속도 비율
 
   var system = null;
   var renderer = null;
   var preset = null;
   var canvas = null;
   var els = {};
-  var cam = { x: 0, y: 0, zoom: 1 };
+  var cam = { x: 0, y: 0, z: 0, zoom: 1, az: DEFAULT_AZ, el: DEFAULT_EL };
+  var spin = { az: 0, el: 0 };   // 궤도 회전 관성
   var drag = null;
   var pointers = {};
   var pinch = null;
@@ -77,9 +88,10 @@
     if (el.setAttribute) el.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
-  function hasClass(el, name) {
-    if (!el || !el.classList) return false;
-    return el.classList.contains(name);
+  function wrapAngle(a) {
+    a = (a + Math.PI) % TAU;
+    if (a < 0) a += TAU;
+    return a - Math.PI;
   }
 
   function toast(msg) {
@@ -112,25 +124,32 @@
 
   function pixelsPerUnit() { return renderer.scale(cam.zoom); }
 
+  /** 화면 픽셀 → 세계 좌표 (3D 에서는 z = 0 기준면 위의 점) */
   function screenToWorld(sx, sy) {
+    if (state.view3d) return renderer.unprojectPlane(sx, sy, cam, cam.zoom);
     var s = pixelsPerUnit();
     return {
       x: cam.x + (sx - renderer.centerX()) / s,
-      y: cam.y - (sy - renderer.centerY()) / s
+      y: cam.y - (sy - renderer.centerY()) / s,
+      z: 0
     };
+  }
+
+  /** 천체의 화면 위치 */
+  function bodyScreen(b, sx, sy) {
+    if (state.view3d) return renderer.project(b.x, b.y, b.z, cam, cam.zoom);
+    return { x: renderer.w2sX(b.x, cam, cam.zoom), y: renderer.w2sY(b.y, cam, cam.zoom), persp: 1 };
   }
 
   function bodyAt(sx, sy, tolPx) {
     var s = pixelsPerUnit();
-    var tol = (tolPx || 22) / s;
+    var tol = tolPx || 22;
     var best = null, bestD = Infinity;
     for (var i = 0; i < system.bodies.length; i++) {
       var b = system.bodies[i];
-      var d = Math.hypot(
-        b.x - (cam.x + (sx - renderer.centerX()) / s),
-        b.y - (cam.y - (sy - renderer.centerY()) / s)
-      );
-      if (d < Math.max(tol, b.radius * 1.6) && d < bestD) { best = b; bestD = d; }
+      var p = bodyScreen(b, sx, sy);
+      var d = Math.hypot(p.x - sx, p.y - sy);
+      if (d < Math.max(tol, b.radius * (p.persp || 1) * s * 1.6) && d < bestD) { best = b; bestD = d; }
     }
     return best;
   }
@@ -140,7 +159,31 @@
     return null;
   }
 
+  /** 드래그 픽셀 → 초기 속도 (3D 에서는 카메라 평면 기준 + 약간의 평면 밖 성분) */
+  function dragVelocity(dxPx, dyPx) {
+    var s = pixelsPerUnit();
+    if (!state.view3d) {
+      return { vx: dxPx / s * VELOCITY_GAIN, vy: -dyPx / s * VELOCITY_GAIN, vz: 0 };
+    }
+    var b = renderer.cameraBasis(cam, cam.zoom);
+    var a = dxPx / s * VELOCITY_GAIN;
+    var c = -dyPx / s * VELOCITY_GAIN;
+    var vx = b.right.x * a + b.up.x * c;
+    var vy = b.right.y * a + b.up.y * c;
+    var vz = b.right.z * a + b.up.z * c;
+    var sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    // 평면에 딱 붙지 않게 살짝 띄운다 — 3D 궤도가 입체로 흔들린다
+    vz += LAUNCH_DEPTH * sp;
+    return { vx: vx, vy: vy, vz: vz };
+  }
+
   /* ------------------------------------------------------------ 프리셋 */
+
+  function presetSpecs(p) {
+    if (!p) return [];
+    if (state.view3d) return TB.build3D ? TB.build3D(p) : p.build();
+    return p.build();
+  }
 
   function loadPreset(id) {
     var p = TB.presetById[id] || TB.presets[0];
@@ -155,7 +198,7 @@
       dt: p.dt,
       merge: state.merge
     });
-    var specs = p.build();
+    var specs = presetSpecs(p);
     for (var i = 0; i < specs.length; i++) system.addBody(TB.makeBody(specs[i]));
     system.E0 = system.energy().total;
 
@@ -164,7 +207,8 @@
 
     renderer.setView(p.view);
     renderer.clear();
-    cam.x = 0; cam.y = 0; cam.zoom = 1;
+    cam.x = 0; cam.y = 0; cam.z = 0; cam.zoom = 1;
+    spin.az = 0; spin.el = 0;
     state.follow = 'com';
     state.followId = null;
 
@@ -243,7 +287,8 @@
         vectors: state.vectors,
         labels: state.labels,
         com: state.com,
-        drag: dragPreview()
+        drag: dragPreview(),
+        view3d: state.view3d
       }
     });
 
@@ -288,10 +333,10 @@
 
   function pushTrails() {
     if (state.trailLen <= 0) return;
-    var max = state.trailLen * 2;
+    var max = state.trailLen * 3;
     for (var i = 0; i < system.bodies.length; i++) {
       var b = system.bodies[i];
-      b.trail.push(b.x, b.y);
+      b.trail.push(b.x, b.y, b.z);
       var over = b.trail.length - max;
       if (over > 0) b.trail.splice(0, over);
     }
@@ -301,13 +346,30 @@
     if (system.mergeTotal <= mergeSeen) return;
     for (var i = 0; i < system.merges.length; i++) {
       var m = system.merges[i];
-      if (m.t > (system.time - 0.05)) renderer.addFlash(m.x, m.y, m.color, m.radius);
+      if (m.t > (system.time - 0.05)) renderer.addFlash(m.x, m.y, m.z || 0, m.color, m.radius);
     }
     mergeSeen = system.mergeTotal;
     sfx('merge');
   }
 
   function updateCamera(dtReal) {
+    /* 3D 궤도 회전 관성 */
+    if (state.view3d) {
+      var orbiting = !!drag;
+      if (!orbiting) {
+        var decay = Math.exp(-dtReal * 3.4);
+        if (Math.abs(spin.az) > 0.02 || Math.abs(spin.el) > 0.02) {
+          cam.az = wrapAngle(cam.az + spin.az * dtReal);
+          cam.el = clamp(cam.el + spin.el * dtReal, EL_MIN, EL_MAX);
+          spin.az *= decay;
+          spin.el *= decay;
+        } else {
+          spin.az = 0;
+          spin.el = 0;
+        }
+      }
+    }
+
     var k = 1 - Math.exp(-dtReal * 5.5);
     if (state.follow === 'com' || state.follow === 'body') {
       var target = null;
@@ -318,19 +380,18 @@
       if (!target) target = system.centerOfMass();
       cam.x += (target.x - cam.x) * k;
       cam.y += (target.y - cam.y) * k;
+      if (state.view3d) cam.z += ((target.z || 0) - cam.z) * k;
     }
   }
 
   function dragPreview() {
     if (!drag || drag.mode !== 'launch' || !drag.moved) return null;
-    var s = pixelsPerUnit();
-    var wx = (drag.x - drag.x0) / s * VELOCITY_GAIN;
-    var wy = -(drag.y - drag.y0) / s * VELOCITY_GAIN;
+    var v = dragVelocity(drag.x - drag.x0, drag.y - drag.y0);
     return {
-      wx: drag.wx, wy: drag.wy,
+      wx: drag.wx, wy: drag.wy, wz: drag.wz || 0,
       sx: drag.x, sy: drag.y,
       radius: TB.radiusFromMass(state.mass),
-      mag: Math.hypot(wx, wy)
+      mag: Math.sqrt(v.vx * v.vx + v.vy * v.vy + v.vz * v.vz)
     };
   }
 
@@ -357,6 +418,15 @@
     text(els.hudMin, fmt(s.minDist, 3));
     text(els.hudMerges, String(system.mergeTotal));
     text(els.hudFps, String(Math.round(fps)));
+
+    var vEl = els.hudView;
+    if (vEl) {
+      var v = state.view3d
+        ? '3D · ' + Math.round(cam.el * 180 / Math.PI) + '°'
+        : '2D';
+      text(vEl, v);
+    }
+    if (els.hudZ) text(els.hudZ, fmt(s.maxZ, 2));
   }
 
   /* ------------------------------------------------------ 삼체 시대 판정 */
@@ -411,7 +481,7 @@
     var list = [];
     for (i = 0; i < stars.length; i++) {
       var s = stars[i];
-      list.push({ d: Math.hypot(s.x - planet.x, s.y - planet.y), m: s.m });
+      list.push({ d: Math.hypot(s.x - planet.x, s.y - planet.y, s.z - planet.z), m: s.m });
     }
     if (!list.length) return;
     list.sort(function (a, b) { return a.d - b.d; });
@@ -477,15 +547,30 @@
     if (count === 2) {
       pinch = startPinch();
       drag = null;
+      spin.az = 0;
+      spin.el = 0;
       return;
     }
     if (count > 2) return;
 
     if (state.mode === 'launch' && e.button !== 2 && !e.altKey) {
+      spin.az = 0;
+      spin.el = 0;
       var w = screenToWorld(p.x, p.y);
-      drag = { mode: 'launch', x0: p.x, y0: p.y, x: p.x, y: p.y, wx: w.x, wy: w.y, moved: false };
+      drag = {
+        mode: 'launch', x0: p.x, y0: p.y, x: p.x, y: p.y,
+        wx: w.x, wy: w.y, wz: w.z || 0, moved: false
+      };
     } else {
-      drag = { mode: 'pan', x0: p.x, y0: p.y, camX: cam.x, camY: cam.y, moved: false };
+      drag = {
+        mode: state.view3d ? 'orbit' : 'pan',
+        x0: p.x, y0: p.y, x: p.x, y: p.y,
+        camX: cam.x, camY: cam.y, az0: cam.az, el0: cam.el,
+        lastX: p.x, lastY: p.y, lastT: Date.now(),
+        moved: false
+      };
+      spin.az = 0;
+      spin.el = 0;
       if (els.stage && els.stage.classList) els.stage.classList.add('is-panning');
     }
   }
@@ -509,6 +594,20 @@
     if (Math.hypot(dx, dy) > 3) drag.moved = true;
 
     if (drag.mode === 'launch') {
+      drag.x = p.x;
+      drag.y = p.y;
+    } else if (drag.mode === 'orbit') {
+      var now = Date.now();
+      var dtm = Math.max(8, now - drag.lastT) / 1000;
+      var stepAz = -(p.x - drag.lastX) * 0.0068;
+      var stepEl = -(p.y - drag.lastY) * 0.0068;
+      cam.az = wrapAngle(cam.az + stepAz);
+      cam.el = clamp(cam.el + stepEl, EL_MIN, EL_MAX);
+      spin.az = clamp(stepAz / dtm, -6, 6);
+      spin.el = clamp(stepEl / dtm, -6, 6);
+      drag.lastX = p.x;
+      drag.lastY = p.y;
+      drag.lastT = now;
       drag.x = p.x;
       drag.y = p.y;
     } else {
@@ -537,41 +636,49 @@
       var dy = p.y - drag.y0;
       var dist = Math.hypot(dx, dy);
       if (dist < LAUNCH_MIN_PX) {
-        var hit = bodyAt(p.x, p.y);
-        if (hit) {
-          state.follow = 'body';
-          state.followId = hit.id;
-          toast(hit.name ? hit.name + ' 추적' : '천체 추적 시작');
-          syncControls();
-        } else {
-          state.follow = 'com';
-          state.followId = null;
-          syncControls();
-        }
+        tapSelect(p.x, p.y);
       } else {
-        var s = pixelsPerUnit();
-        var vx = dx / s * VELOCITY_GAIN;
-        var vy = -dy / s * VELOCITY_GAIN;
-        spawnBody(drag.wx, drag.wy, vx, vy);
+        var v = dragVelocity(dx, dy);
+        spawnBody(drag.wx, drag.wy, drag.wz || 0, v.vx, v.vy, v.vz);
       }
+    } else if (drag.mode === 'orbit' && !drag.moved) {
+      /* 3D 궤도 회전 모드에서도 톡 누르면 천체를 고른다 */
+      tapSelect(p.x, p.y);
     }
 
     if (els.stage && els.stage.classList) els.stage.classList.remove('is-panning');
     drag = null;
   }
 
-  function spawnBody(x, y, vx, vy) {
+  function tapSelect(x, y) {
+    var hit = bodyAt(x, y);
+    if (hit) {
+      state.follow = 'body';
+      state.followId = hit.id;
+      toast(hit.name ? hit.name + ' 추적' : '천체 추적 시작');
+      syncControls();
+    } else {
+      state.follow = 'com';
+      state.followId = null;
+      syncControls();
+    }
+  }
+
+  function spawnBody(x, y, z, vx, vy, vz) {
     if (system.bodies.length >= MAX_BODIES) {
       toast('천체가 너무 많습니다 (' + MAX_BODIES + '개 한도)');
       return;
     }
     var color = BODY_PALETTE[colorIndex++ % BODY_PALETTE.length];
     var b = TB.makeBody({
-      x: x, y: y, vx: vx, vy: vy, m: state.mass, color: color, name: '', role: 'body'
+      x: x, y: y, z: z || 0,
+      vx: vx, vy: vy, vz: vz || 0,
+      m: state.mass, color: color, name: '', role: 'body'
     });
     system.addBody(b);
     sfx('launch');
-    toast('천체 발사 · m ' + state.mass.toFixed(2) + ' · v ' + Math.hypot(vx, vy).toFixed(2));
+    var sp = Math.sqrt(vx * vx + vy * vy + (vz || 0) * (vz || 0));
+    toast('천체 발사 · m ' + state.mass.toFixed(2) + ' · v ' + sp.toFixed(2));
     updateHud();
   }
 
@@ -602,6 +709,19 @@
     var dist = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) || 1;
     var mx = (ps[0].x + ps[1].x) / 2;
     var my = (ps[0].y + ps[1].y) / 2;
+
+    if (state.view3d) {
+      /* 3D: 두 손가락 = 확대 + 시점 회전 */
+      cam.zoom = clamp(pinch.zoom * (dist / pinch.dist), 0.12, 14);
+      cam.az = wrapAngle(cam.az - (mx - pinch.mx) * 0.0068);
+      cam.el = clamp(cam.el - (my - pinch.my) * 0.0068, EL_MIN, EL_MAX);
+      pinch.mx = mx;
+      pinch.my = my;
+      pinch.dist = dist;
+      pinch.zoom = cam.zoom;
+      return;
+    }
+
     var before = screenToWorld(pinch.mx, pinch.my);
     cam.zoom = clamp(pinch.zoom * (dist / pinch.dist), 0.12, 14);
     var after = screenToWorld(pinch.mx, pinch.my);
@@ -620,6 +740,12 @@
 
   function onWheel(e) {
     if (e.preventDefault) e.preventDefault();
+    if (state.view3d) {
+      var f = Math.exp(-(e.deltaY || 0) * 0.0016);
+      cam.zoom = clamp(cam.zoom * f, 0.12, 14);
+      syncControls();
+      return;
+    }
     var p = localPoint(e);
     var before = screenToWorld(p.x, p.y);
     var factor = Math.exp(-(e.deltaY || 0) * 0.0016);
@@ -629,6 +755,56 @@
     cam.y += before.y - after.y;
     state.follow = 'fixed';
     syncControls();
+  }
+
+  /* ------------------------------------------------------- 2D / 3D 보기 */
+
+  /**
+   * 3D 보기로 들어가면 지금 돌고 있는 계를 그대로 들어올린다(시간·위치 유지).
+   * 2D 로 돌아가면 z 를 0 으로 눕혀 평면 문제로 되돌린다.
+   */
+  function setView3D(on, silent) {
+    on = !!on;
+    if (on === state.view3d) {
+      syncControls();
+      return;
+    }
+    state.view3d = on;
+
+    if (system) {
+      if (on) {
+        var tilt = preset && preset.tilt3d != null ? preset.tilt3d : 0.36;
+        var depth = preset && preset.depth3d != null ? preset.depth3d : 0.13;
+        var seed = (TB.hashSeed ? TB.hashSeed(preset ? preset.id : 'seed') : 99) + 7;
+        system.setDimension(true, {
+          tilt: tilt,
+          depth: depth,
+          random: TB.seeded ? TB.seeded(seed) : null
+        });
+        cam.az = DEFAULT_AZ;
+        cam.el = DEFAULT_EL;
+        cam.z = system.centerOfMass().z || 0;
+        if (state.mode === 'launch') setMode('pan');   // 바로 드래그해서 시점을 돌릴 수 있게
+      } else {
+        system.setDimension(false);
+        cam.z = 0;
+      }
+      if (state.follow === 'com') { cam.x = system.centerOfMass().x; cam.y = system.centerOfMass().y; }
+      renderer.clear();
+      spin.az = 0;
+      spin.el = 0;
+    }
+
+    if (els.stage && els.stage.classList) els.stage.classList.toggle('mode-3d', on);
+    syncControls();
+    updateHud();
+    if (!silent) {
+      toast(on ? '3D 보기 · 드래그로 시점 회전' : '2D 보기 · 평면 궤도');
+    }
+  }
+
+  function toggleView3D() {
+    setView3D(!state.view3d);
   }
 
   /* ------------------------------------------------------------- 조작부 */
@@ -651,7 +827,7 @@
     if (els.stage && els.stage.classList) {
       els.stage.classList.toggle('mode-pan', mode === 'pan');
     }
-    text(els.modeLabel, mode === 'launch' ? '발사 모드' : '이동 모드');
+    text(els.modeLabel, mode === 'launch' ? '발사 모드' : (state.view3d ? '궤도 회전' : '이동 모드'));
     setPressed(els.modeBtn, mode === 'launch');
     syncControls();
   }
@@ -684,9 +860,16 @@
     if (!system) return;
     renderer.setView(preset ? preset.view : 2);
     cam.zoom = 1;
+    if (state.view3d) {
+      cam.az = DEFAULT_AZ;
+      cam.el = DEFAULT_EL;
+    }
+    spin.az = 0;
+    spin.el = 0;
     var c = system.centerOfMass();
     cam.x = c.x;
     cam.y = c.y;
+    cam.z = state.view3d ? (c.z || 0) : 0;
     state.follow = 'com';
     state.followId = null;
     syncControls();
@@ -705,6 +888,10 @@
     setPressed(els.comToggle, state.com);
     setPressed(els.labelToggle, state.labels);
     setPressed(els.modeBtn, state.mode === 'launch');
+    setPressed(els.view3dBtn, state.view3d);
+
+    text(els.view3dLabel, state.view3d ? '3D 보기' : '2D 보기');
+    text(els.modeLabel, state.mode === 'launch' ? '발사 모드' : (state.view3d ? '궤도 회전' : '이동 모드'));
 
     var label = '무게중심 추적';
     if (state.follow === 'fixed') label = '시점 고정';
@@ -739,6 +926,7 @@
     if (els.fitBtn) els.fitBtn.addEventListener('click', fitView);
     if (els.modeBtn) els.modeBtn.addEventListener('click', function () { setMode(state.mode === 'launch' ? 'pan' : 'launch'); });
     if (els.followBtn) els.followBtn.addEventListener('click', cycleFollow);
+    if (els.view3dBtn) els.view3dBtn.addEventListener('click', toggleView3D);
 
     if (els.mergeToggle) els.mergeToggle.addEventListener('click', function () { toggle('merge', els.mergeToggle); });
     if (els.vectorToggle) els.vectorToggle.addEventListener('click', function () { toggle('vectors', els.vectorToggle); });
@@ -815,6 +1003,10 @@
         cycleFollow();
       } else if (k === 'l' || k === 'L') {
         setMode(state.mode === 'launch' ? 'pan' : 'launch');
+      } else if (k === 'd' || k === 'D') {
+        toggleView3D();
+      } else if (k === 'a' || k === 'A') {
+        toggle('labels', els.labelToggle);
       } else if (k >= '1' && k <= '6') {
         var idx = parseInt(k, 10) - 1;
         if (TB.presets[idx]) loadPreset(TB.presets[idx].id);
@@ -848,6 +1040,8 @@
       hudMin: $('hudMin'),
       hudMerges: $('hudMerges'),
       hudFps: $('hudFps'),
+      hudView: $('hudView'),
+      hudZ: $('hudZ'),
       eraBadge: $('eraBadge'),
       eraLabel: $('eraLabel'),
       eraText: $('eraText'),
@@ -862,6 +1056,8 @@
       modeBtn: $('modeBtn'),
       modeLabel: $('modeLabel'),
       followBtn: $('followBtn'),
+      view3dBtn: $('view3dBtn'),
+      view3dLabel: $('view3dLabel'),
       mergeToggle: $('mergeToggle'),
       vectorToggle: $('vectorToggle'),
       comToggle: $('comToggle'),
@@ -899,10 +1095,14 @@
     loadPreset: loadPreset,
     stepOnce: stepOnce,
     fitView: fitView,
+    setView3D: setView3D,
+    toggleView3D: toggleView3D,
+    setMode: setMode,
     getSystem: function () { return system; },
     getPreset: function () { return preset; },
     getRenderer: function () { return renderer; },
     getCam: function () { return cam; },
+    getSpin: function () { return spin; },
     frame: loop,
     isBooted: function () { return booted; }
   };
